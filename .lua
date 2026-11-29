@@ -1,58 +1,4 @@
 
--- ============================================================
---  GRASS + SAND + OCEAN + REALISTIC WATER + PALLET + SKY + PLAYER (AxiomUI)
---  + автозапуск Infinite Yield FE
---  v4.11
---
---  Что нового в v4.11:
---   * China Hat: НАЙДЕНА ПРИЧИНА, почему шляпа не меняла размер:
---     SpecialMesh (FileMesh) НЕ растягивается от Part.Size (в отличие
---     от MeshPart) — визуал всегда рендерился в родном размере меша,
---     поэтому не работали ни правки HAT_BASE_SIZE, ни слайдер, а
---     Part.Size влиял только на позицию части
---   * Размер визуала теперь задаётся через mesh.Scale: ширина конуса
---     увеличена в 2.5 раза от родной (Scale = 2.5, 1, 2.5), высота
---     оставлена родной
---   * Слайдер переименован в "Hat Width" и меняет ТОЛЬКО ширину;
---     позиция шляпы больше не зависит от слайдера
---
---  Правки v4.10 (сохранены):
---   * China Hat: шляпа увеличена в 2 раза (база 3.4 → 6.8 студов)
---     и угол наклона ската уменьшен вдвое: было ~33° (atan(1.1/1.7)),
---     стало ~16.4° (atan(1.0/3.4)) — высота конуса подобрана как
---     радиус * tan(половинный угол) ≈ 1.0; силуэт стал шире и площе,
---     посадка на голове (HAT_SINK) сохранена
---
---  Правки v4.8 (сохранены):
---   * Realistic Water: при выключении вода исчезает ПОЛНОСТЬЮ —
---     сохранённые регионы террейна восстанавливаются в обратном
---     порядке (LIFO), т.к. поздние снимки содержат воду ранних
---     заливок на стыках частей (главная причина остаточной воды);
---     если PasteRegion недоступен — точечная очистка вокселей воды
---     через ReadVoxels/WriteVoxels (песок и камень не затрагиваются)
---   * Ocean Custom: мастер-тоггл "Enable Ocean Custom" УБРАН —
---     включённые под-функции (цвет / материал) работают напрямую,
---     при выключении обеих океан автоматически восстанавливается
---   * Realistic Water перенесён в общий блок "Ocean Custom"
---   * Новая вкладка "Player":
---       - Third Person: включает третье лицо (гвард против принудительного
---         первого лица, работает после респавна), при выключении
---         возвращает первое лицо и оригинальные настройки камеры
---       - China Hat: 3D-конусная шляпа с низким наклоном (азиатская
---         соломенная, как на фото) на голове персонажа; настраиваются
---         цвет, прозрачность и размер; в первом лице скрывается
---         вместе с головой (LocalTransparencyModifier)
---
---  Правки v4.7 (сохранены):
---   * Picture/Ocean/Pallet: снимки внешнего вида восстанавливаются,
---     коннекты не накапливаются, guard не рестайлит при выключенном тоггле
---   * Realistic Water: CopyRegion/PasteRegion, скан карты без фриза,
---     сброс тоггла при отсутствии Terrain, слайдеры волн
--- ============================================================
-
--- ============================================================
---  INFINITE YIELD FE
--- ============================================================
 task.spawn(function()
     pcall(function()
         loadstring(game:HttpGet(
@@ -61,17 +7,30 @@ task.spawn(function()
     end)
 end)
 
--- ============================================================
---  AXIOM UI
--- ============================================================
+
 local Library = loadstring(game:HttpGet(
     "https://raw.githubusercontent.com/katnaa-debug/AxiomUI/refs/heads/main/Library.lua"
 ))()
 
+
+pcall(function()
+    for _, gui in ipairs(game:GetService("CoreGui"):GetChildren()) do
+        if gui.Name == "ModernDashboardGui" then gui:Destroy() end
+    end
+end)
+pcall(function()
+    local lpGui = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
+    if lpGui then
+        for _, gui in ipairs(lpGui:GetChildren()) do
+            if gui.Name == "ModernDashboardGui" then gui:Destroy() end
+        end
+    end
+end)
+
 local Window = Library:CreateWindow({
     Title = "Grass & Visuals",
     Logo = "rbxassetid://71550806752290",
-    Description = "v4.11",
+    Description = "v4.21",
     NotificationPosition = "TopRight",
     ConfigFolder = "GRASS_CFG",
     Watermark = true,
@@ -101,9 +60,7 @@ local Window = Library:CreateWindow({
     },
 })
 
--- ============================================================
---  SERVICES
--- ============================================================
+
 local Players       = game:GetService("Players")
 local Lighting      = game:GetService("Lighting")
 local TweenService  = game:GetService("TweenService")
@@ -115,9 +72,7 @@ local WorldTab  = Window:CreateTab({ Name = "World",  Icon = "71550806752290" })
 local SkyTab    = Window:CreateTab({ Name = "Sky",    Icon = "71550806752290" })
 local PlayerTab = Window:CreateTab({ Name = "Player", Icon = "71550806752290" })
 
--- ============================================================
---  ОБЩИЕ ПАЛИТРЫ
--- ============================================================
+
 local MATERIAL_OPTIONS = {
     "None (Original)", "Cobblestone", "Marble", "Granite", "Basalt", "DiamondPlate", "Glacier",
 }
@@ -136,12 +91,7 @@ local PICTURE_LIST = {
 local PICTURE_OPTIONS = {}
 for _, p in ipairs(PICTURE_LIST) do table.insert(PICTURE_OPTIONS, p.Name) end
 
--- ============================================================
---  СНИМОК / ВОССТАНОВЛЕНИЕ ВНЕШНЕГО ВИДА (v4.7)
---  Сохраняем то, что можно вернуть: MaterialVariant, TextureID,
---  прозрачность Decal/Texture. SurfaceAppearance — read-only из
---  скрипта, его карты вернуть нельзя (стрип остаётся необратимым).
--- ============================================================
+
 local AppearanceStore = setmetatable({}, { __mode = "k" })
 
 local function snapshotAppearance(part)
@@ -173,7 +123,7 @@ end
 
 local function stripAppearance(part)
     if not part or not part.Parent or not part:IsA("BasePart") then return end
-    snapshotAppearance(part) -- раньше стрип был необратимым, теперь снимок делается до изменений
+    snapshotAppearance(part)
     pcall(function() if part.MaterialVariant ~= "" then part.MaterialVariant = "" end end)
     if part:IsA("MeshPart") then pcall(function() if part.TextureID ~= "" then part.TextureID = "" end end) end
     for _, child in ipairs(part:GetChildren()) do
@@ -182,9 +132,117 @@ local function stripAppearance(part)
     end
 end
 
--- ============================================================
---  GRASS COLOR
--- ============================================================
+
+local ShaderBlock = WorldTab:CreateBlock({ Name = "Shaders", Side = "Left", Icon = "71550806752290" })
+
+local ShaderEnabled = false
+local ShaderColor = Color3.fromRGB(255, 200, 150)
+local ShaderBrightness = 0.7
+local ShaderContrast = 1
+local ShaderSaturation = -0.5
+local ShaderRaysIntensity = 0.1
+local ShaderAtmosDensity = 0.5
+local ShaderFogDensity = 44
+
+local ShaderOriginalFog = {
+    FogEnd = Lighting.FogEnd,
+    FogStart = Lighting.FogStart,
+    FogColor = Lighting.FogColor
+}
+
+local ColorCorrection = nil
+local Bloom = nil
+local SunRays = nil
+local Atmos = nil
+
+local function applyShader()
+    if not ShaderEnabled then return end
+    
+    if not ColorCorrection then
+        ColorCorrection = Instance.new("ColorCorrectionEffect")
+        ColorCorrection.Name = "VisualsShaderCC"
+        ColorCorrection.Parent = Lighting
+    end
+    
+    if not Bloom then
+        Bloom = Instance.new("BloomEffect")
+        Bloom.Name = "VisualsShaderBloom"
+        Bloom.Intensity = 1
+        Bloom.Size = 24
+        Bloom.Parent = Lighting
+    end
+
+    if not SunRays then
+        SunRays = Instance.new("SunRaysEffect")
+        SunRays.Name = "VisualsShaderSunRays"
+        SunRays.Spread = 1
+        SunRays.Parent = Lighting
+    end
+
+    if not Atmos then
+        Atmos = Instance.new("Atmosphere")
+        Atmos.Name = "VisualsShaderAtmos"
+        Atmos.Decay = ShaderColor
+        Atmos.Glare = 0
+        Atmos.Haze = 1.5
+        Atmos.Offset = 0.25
+        Atmos.Parent = Lighting
+    end
+    
+    -- Применение настроек
+    ColorCorrection.TintColor = ShaderColor
+    ColorCorrection.Brightness = ShaderBrightness
+    ColorCorrection.Contrast = ShaderContrast
+    ColorCorrection.Saturation = ShaderSaturation
+    
+    SunRays.Intensity = ShaderRaysIntensity
+    Atmos.Density = ShaderAtmosDensity
+    Atmos.Color = ShaderColor
+
+    -- Туман (0-100)
+    Lighting.FogColor = ShaderColor
+    Lighting.FogStart = 0
+    if ShaderFogDensity == 0 then
+        Lighting.FogEnd = 100000
+    else
+        Lighting.FogEnd = math.max(50, 100000 - (ShaderFogDensity * 995))
+    end
+end
+
+local function restoreShader()
+    if ColorCorrection then ColorCorrection:Destroy(); ColorCorrection = nil end
+    if Bloom then Bloom:Destroy(); Bloom = nil end
+    if SunRays then SunRays:Destroy(); SunRays = nil end
+    if Atmos then Atmos:Destroy(); Atmos = nil end
+    
+    Lighting.FogEnd = ShaderOriginalFog.FogEnd
+    Lighting.FogStart = ShaderOriginalFog.FogStart
+    Lighting.FogColor = ShaderOriginalFog.FogColor
+end
+
+local function setShaderEnabled(state)
+    ShaderEnabled = state
+    if state then
+        applyShader()
+    else
+        restoreShader()
+    end
+end
+
+ShaderBlock:CreateToggle({ Name = "Enable Shaders", Default = false, Callback = setShaderEnabled })
+ShaderBlock:CreateColorpicker({ Name = "Shader Color", Default = ShaderColor, Callback = function(c) ShaderColor = c; if ShaderEnabled then applyShader() end end })
+
+ShaderBlock:CreateSection("Light & Fog")
+ShaderBlock:CreateSlider({ Name = "Fog Density", Min = 0, Max = 100, Step = 1, Default = ShaderFogDensity, Callback = function(v) ShaderFogDensity = v; if ShaderEnabled then applyShader() end end })
+ShaderBlock:CreateSlider({ Name = "Rays Intensity", Min = 0, Max = 1, Step = 0.05, Default = ShaderRaysIntensity, Callback = function(v) ShaderRaysIntensity = v; if ShaderEnabled then applyShader() end end })
+ShaderBlock:CreateSlider({ Name = "Atmosphere Density", Min = 0, Max = 1, Step = 0.05, Default = ShaderAtmosDensity, Callback = function(v) ShaderAtmosDensity = v; if ShaderEnabled then applyShader() end end })
+
+ShaderBlock:CreateSection("Color Correction")
+ShaderBlock:CreateSlider({ Name = "Brightness", Min = -1, Max = 1, Step = 0.1, Default = ShaderBrightness, Callback = function(v) ShaderBrightness = v; if ShaderEnabled then applyShader() end end })
+ShaderBlock:CreateSlider({ Name = "Contrast", Min = -1, Max = 1, Step = 0.1, Default = ShaderContrast, Callback = function(v) ShaderContrast = v; if ShaderEnabled then applyShader() end end })
+ShaderBlock:CreateSlider({ Name = "Saturation", Min = -1, Max = 1, Step = 0.1, Default = ShaderSaturation, Callback = function(v) ShaderSaturation = v; if ShaderEnabled then applyShader() end end })
+
+
 local GrassBlock = WorldTab:CreateBlock({ Name = "Grass Color", Side = "Left", Icon = "71550806752290" })
 local GRASS_NAMES = { Grass = true, LushGrass = true }
 local GrassEnabled = false
@@ -229,9 +287,6 @@ end
 GrassBlock:CreateToggle({ Name = "Enable Grass Color", Default = false, Callback = setGrassEnabled })
 GrassBlock:CreateColorpicker({ Name = "Grass Color", Default = GrassColor, Callback = function(c) GrassColor = c; refreshGrass() end })
 
--- ============================================================
---  SAND COLOR
--- ============================================================
 local SandBlock = WorldTab:CreateBlock({ Name = "Sand Color", Side = "Right", Icon = "71550806752290" })
 local SandEnabled = false
 local SandColor   = Color3.fromRGB(210, 180, 140)
@@ -275,9 +330,6 @@ end
 SandBlock:CreateToggle({ Name = "Enable Sand Color", Default = false, Callback = setSandEnabled })
 SandBlock:CreateColorpicker({ Name = "Sand Color", Default = SandColor, Callback = function(c) SandColor = c; refreshSand() end })
 
--- ============================================================
---  OCEAN CUSTOM (Цвет + Материал)
--- ============================================================
 local OceanBlock = WorldTab:CreateBlock({ Name = "Ocean Custom", Side = "Right", Icon = "71550806752290" })
 
 local OCEAN_NAMES = { ["1"]=true, ["2"]=true, ["3"]=true, ["4"]=true, ["5"]=true, ["6"]=true, ["7"]=true, ["8"]=true, ["Ocean"]=true }
@@ -297,24 +349,21 @@ local function applyOceanVisuals(part)
     end
     local saved = OceanParts[part]
 
-    -- Цвет
     if OceanColorEnabled then
         part.Color = OceanColor
     elseif part.Color ~= saved.originalColor then
         pcall(function() part.Color = saved.originalColor end)
     end
 
-    -- Материал
     if OceanMaterialEnabled then
         if OceanMaterial ~= "None (Original)" then
-            stripAppearance(part) -- внутри теперь делается снимок внешнего вида
+            stripAppearance(part)
             local mat = Enum.Material[OceanMaterial]
             if mat and part.Material ~= mat then pcall(function() part.Material = mat end) end
         elseif part.Material ~= saved.originalMaterial then
             pcall(function() part.Material = saved.originalMaterial end)
         end
     else
-        -- v4.7: материал выключили — возвращаем оригинал, если меняли
         if part.Material ~= saved.originalMaterial then
             pcall(function() part.Material = saved.originalMaterial end)
         end
@@ -346,9 +395,6 @@ local function restoreOcean()
     OceanParts = {}
 end
 
--- v4.8: мастер-тоггл убран — система сама включается, когда включён
--- любой из под-переключателей (цвет или материал), и полностью
--- восстанавливает океан, когда оба выключены
 local function isOceanActive()
     return OceanColorEnabled or OceanMaterialEnabled
 end
@@ -375,18 +421,83 @@ OceanBlock:CreateSection("Material")
 OceanBlock:CreateToggle({ Name = "Enable Ocean Material", Default = false, Callback = function(state) OceanMaterialEnabled = state; updateOceanSystem() end })
 OceanBlock:CreateDropdown({ Name = "Ocean Material", Options = OCEAN_MATERIAL_OPTIONS, Default = "None (Original)", Search = true, Callback = function(sel) OceanMaterial = sel; refreshOcean() end })
 
--- ============================================================
---  REALISTIC WATER (Настоящая вода в Terrain)
---  v4.8: находится в общем блоке "Ocean Custom"
--- ============================================================
+
+OceanBlock:CreateSection("Delete Water")
+
+local DeleteWaterEnabled = false
+local DeleteWaterParts = setmetatable({}, { __mode = "k" })
+local DeleteWaterConn = nil
+
+local function isDeleteWaterTarget(part)
+    return part:IsA("BasePart") and part.Name:lower() == "ocean"
+end
+
+local function applyDeleteWater(part)
+    if not part or not part.Parent then return end
+    DeleteWaterParts[part] = true
+    pcall(function() part.Transparency = 1 end)
+end
+
+local function scanDeleteWater()
+    task.spawn(function()
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if isDeleteWaterTarget(obj) then applyDeleteWater(obj) end
+        end
+    end)
+end
+
+local function restoreDeleteWater()
+    for part in pairs(DeleteWaterParts) do
+        if part and part.Parent then
+            pcall(function() part.Transparency = 0 end)
+        end
+    end
+    DeleteWaterParts = setmetatable({}, { __mode = "k" })
+end
+
+local function setDeleteWaterEnabled(state)
+    DeleteWaterEnabled = state
+    if state then
+        scanDeleteWater()
+        if not DeleteWaterConn then
+            DeleteWaterConn = workspace.DescendantAdded:Connect(function(obj)
+                if DeleteWaterEnabled and isDeleteWaterTarget(obj) then
+                    task.wait()
+                    applyDeleteWater(obj)
+                end
+            end)
+        end
+        Window:Notify({
+            Title = "Delete Water ON",
+            Description = "Парты 'Ocean' скрыты (прозрачность 1).",
+            Duration = 4, Icon = "71550806752290",
+        })
+    else
+        if DeleteWaterConn then DeleteWaterConn:Disconnect(); DeleteWaterConn = nil end
+        restoreDeleteWater()
+        Window:Notify({
+            Title = "Delete Water OFF",
+            Description = "Прозрачность партов 'Ocean' возвращена на 0.",
+            Duration = 4, Icon = "71550806752290",
+        })
+    end
+end
+
+OceanBlock:CreateToggle({
+    Name = "Enable Delete Water",
+    Default = false,
+    Callback = setDeleteWaterEnabled,
+})
+
+
 local RealisticWaterBlock = OceanBlock
 
 local RealisticWaterEnabled = false
 local RealisticWaterConn = nil
 local HiddenParts = {}
-local FilledWaterRegions = {} -- v4.8: упорядоченный список заливок (для LIFO-отката)
-local FilledKeys = {}         -- v4.8: set уже залитых частей
-local RWToggle = nil -- ссылка на тоггл, чтобы сбросить его при отсутствии Terrain
+local FilledWaterRegions = {}
+local FilledKeys = {}
+local RWToggle = nil
 
 if not Terrain then
     Window:Notify({
@@ -396,7 +507,6 @@ if not Terrain then
     })
 end
 
--- v4.7: настройки волн Terrain (применяются только при включённой воде)
 local WaterOriginal = nil
 if Terrain then
     WaterOriginal = {
@@ -429,9 +539,6 @@ local function restoreWaterSettings()
     end)
 end
 
--- v4.8: точечная очистка вокселей воды в регионе — фолбэк, если
--- PasteRegion недоступен. Читает террейн чанками по 128 клеток (512 студов)
--- и меняет ТОЛЬКО воду на воздух — песок/камень не затрагиваются.
 local TERRAIN_CELL = 4
 local ERASE_CHUNK_CELLS = 128
 
@@ -481,7 +588,7 @@ end
 local function fillWaterAtPart(part)
     if not Terrain or not part or not part.Parent then return end
     if not isOcean(part) then return end
-    if FilledKeys[part] then return end -- v4.8: часть уже залита
+    if FilledKeys[part] then return end
     FilledKeys[part] = true
 
     if not HiddenParts[part] then
@@ -492,8 +599,6 @@ local function fillWaterAtPart(part)
         }
     end
 
-    -- перед заливкой сохраняем снимок террейна (CopyRegion),
-    -- а также границы региона — для проверки и фолбэк-очистки
     local saved, corner, regionSize = nil, nil, nil
     local ok, region = pcall(function()
         local minV = part.Position - part.Size / 2
@@ -518,28 +623,20 @@ local function fillWaterAtPart(part)
         regionSize = regionSize,
     })
 
-    -- Заполняем регион водой в террейне
     pcall(function() Terrain:FillBlock(part.CFrame, part.Size, Enum.Material.Water) end)
 
-    -- Скрываем оригинальную часть
     part.Transparency = 1
     part.CanCollide = false
 end
 
 local function clearAllWater()
     if not Terrain then return end
-    -- v4.8: восстанавливаем в ОБРАТНОМ порядке (LIFO). Снимки, сделанные
-    -- позже, содержат воду более ранних заливок на стыках частей, поэтому
-    -- восстанавливать нужно от новых к старым — тогда самый старый снимок
-    -- кладёт чистый террейн поверх стыков и вода исчезает ПОЛНОСТЬЮ
     for i = #FilledWaterRegions, 1, -1 do
         local data = FilledWaterRegions[i]
         local restored = false
         if data.saved and data.corner then
             restored = pcall(function() Terrain:PasteRegion(data.saved, data.corner, false) end)
         end
-        -- фолбэк: точечно стираем оставшиеся воксели воды (не трогая песок),
-        -- либо воздух с запасом, если регион не сохранился вообще
         if not restored then
             if data.corner and data.regionSize then
                 eraseWaterVoxels(Region3.new(data.corner, data.corner + data.regionSize))
@@ -566,7 +663,6 @@ end
 
 local function scanRealisticWater()
     if not Terrain then return end
-    -- v4.7: скан в отдельном потоке, чтобы не фризить на большой карте
     task.spawn(function()
         for _, obj in ipairs(workspace:GetDescendants()) do
             if isOcean(obj) then
@@ -579,7 +675,6 @@ end
 local function setRealisticWaterEnabled(state)
     RealisticWaterEnabled = state
     if not Terrain then
-        -- v4.7: Terrain нет — сбрасываем тоггл (без цикла: только если state == true)
         if state then
             RealisticWaterEnabled = false
             if RWToggle then task.defer(function() RWToggle:Set(false) end) end
@@ -619,7 +714,6 @@ local function setRealisticWaterEnabled(state)
     end
 end
 
--- v4.8: тоггл воды внутри блока Ocean Custom
 RWToggle = RealisticWaterBlock:CreateToggle({
     Name = "Enable Realistic Water (Swimmable)",
     Default = false,
@@ -646,7 +740,6 @@ RealisticWaterBlock:CreateSlider({
 RealisticWaterBlock:CreateButton({
     Name = "Force Clear Water",
     Callback = function()
-        -- v4.8: принудительная полная очистка + сброс тоггла в off
         clearAllWater()
         restoreAllParts()
         restoreWaterSettings()
@@ -671,7 +764,6 @@ PalletCustomBlock:CreateSection("Material & Color")
 local HALF_TIME = 0.25
 local ItemEnabled, ItemMaterial, ColorEnabled, ItemColor, DebugEnabled, ItemPattern = false, "None (Original)", false, Color3.fromRGB(255,255,255), false, "palletlightbrown"
 local Listeners, TransitioningSet, TrackedParts, Guarded = {}, {}, setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
--- v4.7: снимок оригинального материала/цвета для полного отката при выключении
 local PalletOriginals = setmetatable({}, { __mode = "k" })
 
 local function isTargetItem(obj)
@@ -686,7 +778,6 @@ local function isTargetItem(obj)
     return false
 end
 
--- v4.7: запоминаем оригинальные материал и цвет до первого изменения
 local function rememberOriginal(part)
     if PalletOriginals[part] then return end
     PalletOriginals[part] = { material = part.Material, color = part.Color }
@@ -702,7 +793,6 @@ local function applyAppearance(part)
     if ColorEnabled and part.Color ~= ItemColor then pcall(function() part.Color = ItemColor end) end
 end
 
--- v4.7: полный откат паллет к оригинальному виду
 local function restorePalletParts()
     for part, orig in pairs(PalletOriginals) do
         if part and part.Parent then
@@ -719,7 +809,6 @@ local function installGuard(part)
     if Guarded[part] then return end
     Guarded[part] = true
     local function reapply()
-        -- v4.7: при выключенной фиче guard больше не рестайлит части
         if not ItemEnabled then return end
         if TransitioningSet[part] then return end
         if not part or not part.Parent then return end
@@ -788,7 +877,6 @@ local function setItemEnabled(state)
     else
         for _, c in ipairs(Listeners) do pcall(function() c:Disconnect() end) end
         Listeners = {}
-        -- v4.7: при выключении возвращаем оригинальные материал/цвет/текстуры
         restorePalletParts()
     end
 end
@@ -807,7 +895,6 @@ PalletCustomBlock:CreateSection("Picture")
 
 local PictureEnabled, PictureSelection = false, "None"
 local PictureTracked = setmetatable({}, { __mode = "k" })
--- v4.7: храним коннекты, чтобы отключать их при выключении тоггла
 local PictureConns = {}
 
 local function getPictureId(name)
@@ -874,7 +961,6 @@ PalletCustomBlock:CreateToggle({
     Callback = function(state)
         PictureEnabled = state
         if state then
-            -- v4.7: коннекты сохраняются и отключаются при выключении
             table.insert(PictureConns, workspace.DescendantAdded:Connect(function(obj) if PictureEnabled and isTargetItem(obj) then task.wait(0.05); applyPictureToObject(obj) end end))
             table.insert(PictureConns, LP.DescendantAdded:Connect(function(obj) if PictureEnabled and isTargetItem(obj) then task.wait(0.05); applyPictureToObject(obj) end end))
             scanExistingForPicture()
@@ -958,7 +1044,6 @@ end
 local function hideGameAtmosphere()
     for _, child in ipairs(Lighting:GetChildren()) do
         if (child:IsA("Sky") and child ~= CustomSkyObj) or child:IsA("Atmosphere") then
-            -- v4.7: не добавляем дубликаты при повторном applySky
             if not table.find(HiddenGameObjects, child) then
                 table.insert(HiddenGameObjects, child)
                 child.Parent = nil
@@ -1007,7 +1092,6 @@ SkyBlock:CreateButton({
 
 -- ============================================================
 --  PLAYER TAB: THIRD PERSON (v4.8)
---  Открывает третье лицо; при выключении возвращает первое
 -- ============================================================
 local ThirdPersonBlock = PlayerTab:CreateBlock({ Name = "Third Person", Side = "Left", Icon = "71550806752290" })
 
@@ -1038,7 +1122,6 @@ local function setThirdPerson(state)
     TPEnabled = state
     TPGen = TPGen + 1
     if state then
-        -- запоминаем оригинальные настройки камеры один раз (до наших правок)
         if not TPSaved then
             TPSaved = {
                 mode = LP.CameraMode,
@@ -1049,8 +1132,6 @@ local function setThirdPerson(state)
         applyThirdPersonCamera()
         local gen = TPGen
         task.spawn(function()
-            -- гвард: если игра принудительно возвращает первое лицо
-            -- (в том числе после респавна) — заново открываем третье лицо
             while TPEnabled and gen == TPGen do
                 if LP.CameraMode ~= Enum.CameraMode.Classic then
                     applyThirdPersonCamera()
@@ -1075,39 +1156,26 @@ end
 
 ThirdPersonBlock:CreateToggle({ Name = "Enable Third Person", Default = false, Callback = setThirdPerson })
 
--- при респавне заново применяем камеру, если тоггл включён
 LP.CharacterAdded:Connect(function()
     task.wait(0.5)
     if TPEnabled then applyThirdPersonCamera() end
 end)
 
 -- ============================================================
---  PLAYER TAB: CHINA HAT (v4.11)
---  3D-конусная шляпа на голове: широкий конус с низким углом
---  наклона (азиатская соломенная шляпа, как на фото).
---  Настраиваются цвет, прозрачность и размер.
+--  PLAYER TAB: CHINA HAT (v4.12)
 -- ============================================================
 local HatBlock = PlayerTab:CreateBlock({ Name = "China Hat", Side = "Right", Icon = "71550806752290" })
 
 local HatEnabled = false
 local HatColor = Color3.fromRGB(232, 190, 128)
 local HatTransparency = 0
-local HatScale = 1
 local HatPart = nil
 local HatConns = {}
 
-local HAT_MESH_ID = "rbxassetid://1033714"       -- стандартный конус Roblox
--- v4.11: ГЛАВНОЕ: SpecialMesh (FileMesh) НЕ растягивается от Part.Size
--- (в отличие от MeshPart) — визуал конуса всегда был в родном размере
--- меша, поэтому шляпа не реагировала на HAT_BASE_SIZE и слайдер.
--- Визуальный размер теперь задаёт ТОЛЬКО mesh.Scale: ширина увеличена
--- в 2.5 раза от родной, высота оставлена родной.
--- Part.Size ниже — прокси-бокс для позиционирования (коллизии выключены).
--- v4.10: база 6.8 → 17 (в 2.5 раза), высота 1.0 → 2.5, угол ската ~16.4°
--- v4.9: шляпа увеличена в 2 раза (база 3.4 → 6.8), угол ската уменьшен вдвое
-local HAT_BASE_SIZE = Vector3.new(17, 2.5, 17)   -- прокси-бокс, визуал не задаёт
-local HAT_MESH_SCALE = Vector3.new(2.5, 1, 2.5)  -- визуал: ширина ×2.5, высота родная
-local HAT_SINK = 0.3                             -- насколько шляпа "надета" на голову
+local HAT_MESH_ID = "rbxassetid://1033714"
+local HAT_BASE_SIZE = Vector3.new(17, 2.5, 17)
+local HAT_MESH_SCALE = Vector3.new(2.0, 1, 2.0)
+local HAT_SINK = 0.8
 
 local function getHatHead(char)
     char = char or LP.Character
@@ -1134,9 +1202,7 @@ local function buildHat()
 
     local part = Instance.new("Part")
     part.Name = "ChinaHatVisual"
-    part.Size = HAT_BASE_SIZE -- v4.11: фиксированный прокси-бокс, визуал задаёт mesh.Scale
-    -- надеваем на голову: центр конуса над макушкой, чуть утоплен в голову
-    -- v4.11: позиция больше не зависит от слайдера (визуал от Part.Size не зависит)
+    part.Size = HAT_BASE_SIZE
     part.CFrame = head.CFrame * CFrame.new(0, head.Size.Y / 2 + HAT_BASE_SIZE.Y / 2 - HAT_SINK, 0)
     part.Color = HatColor
     part.Transparency = HatTransparency
@@ -1153,8 +1219,7 @@ local function buildHat()
     local mesh = Instance.new("SpecialMesh")
     mesh.MeshType = Enum.MeshType.FileMesh
     mesh.MeshId = HAT_MESH_ID
-    -- v4.11: визуальный размер конуса: ширина = родная × 2.5 × HatScale, высота родная
-    mesh.Scale = Vector3.new(HAT_MESH_SCALE.X * HatScale, HAT_MESH_SCALE.Y, HAT_MESH_SCALE.Z * HatScale)
+    mesh.Scale = HAT_MESH_SCALE
     mesh.Parent = part
 
     part.Parent = char
@@ -1181,13 +1246,10 @@ local function setHatEnabled(state)
     HatConns = {}
     if state then
         buildHat()
-        -- пересоздаём шляпу после респавна
         table.insert(HatConns, LP.CharacterAdded:Connect(function()
             task.wait(0.4)
             if HatEnabled then buildHat() end
         end))
-        -- в первом лице шляпа скрывается вместе с головой,
-        -- повторяя LocalTransparencyModifier головы
         table.insert(HatConns, RunService.RenderStepped:Connect(function()
             local part = HatPart
             if not (part and part.Parent) then return end
@@ -1208,16 +1270,306 @@ HatBlock:CreateSlider({
     Default = HatTransparency,
     Callback = function(v) HatTransparency = v; refreshHat() end,
 })
-HatBlock:CreateSlider({
-    Name = "Hat Width", Min = 0.5, Max = 3, Step = 0.05,
-    Default = HatScale,
-    Callback = function(v) HatScale = v; if HatEnabled then buildHat() end end,
+
+-- ============================================================
+--  PLAYER TAB: FIELD OF VIEW (v4.12)
+-- ============================================================
+local FOVBlock = PlayerTab:CreateBlock({ Name = "Field of View", Side = "Left", Icon = "71550806752290" })
+
+local FOVEnabled = false
+local FOVValue = 70
+local FOVOriginal = nil
+local FOVConns = {}
+
+local function applyFOV()
+    if not FOVEnabled then return end
+    pcall(function()
+        local cam = workspace.CurrentCamera
+        if cam then cam.FieldOfView = FOVValue end
+    end)
+end
+
+local function setFOV(state)
+    FOVEnabled = state
+    for _, c in ipairs(FOVConns) do pcall(function() c:Disconnect() end) end
+    FOVConns = {}
+    if state then
+        if not FOVOriginal then
+            pcall(function()
+                local cam = workspace.CurrentCamera
+                if cam then FOVOriginal = cam.FieldOfView end
+            end)
+        end
+        applyFOV()
+        table.insert(FOVConns, LP.CharacterAdded:Connect(function()
+            task.wait(0.5)
+            applyFOV()
+        end))
+    else
+        pcall(function()
+            local cam = workspace.CurrentCamera
+            if cam and FOVOriginal then cam.FieldOfView = FOVOriginal end
+        end)
+        FOVOriginal = nil
+    end
+end
+
+FOVBlock:CreateToggle({ Name = "Enable FOV", Default = false, Callback = setFOV })
+FOVBlock:CreateSlider({
+    Name = "FOV", Min = 1, Max = 120, Step = 1, Default = 70,
+    Callback = function(v) FOVValue = v; applyFOV() end,
 })
+
+-- ============================================================
+--  PLAYER TAB: JUMP CIRCLE — УДАРНАЯ ВОЛНА (v4.21)
+--  При прыжке под игроком расходится ПУСТОЕ кольцо без заливки
+--  внутри: рождается точкой, расширяется до 5 studs, стенка
+--  утончается и растворяется. Кольцо рисуется через Frame+UIStroke
+--  (обводка круглой рамки без фона), поэтому рендерится всегда —
+--  картинки не нужны. Прыжок ловится тремя способами, после
+--  респавна привязка восстанавливается. Диагностика: кнопка
+--  Test Circle + логи [JumpCircle] в F9.
+--  Секция обёрнута в setupJumpCircle(): локальные секции не
+--  расходуют лимит 200 локальных регистров main chunk.
+-- ============================================================
+local function setupJumpCircle()
+    local JumpCircleBlock = PlayerTab:CreateBlock({ Name = "Jump Circle", Side = "Right", Icon = "71550806752290" })
+
+    local JumpCircleEnabled = false
+    local JumpCircleColor = Color3.fromRGB(255, 255, 255) -- белый по умолчанию
+    local RingThicknessPx = 16 -- стартовая толщина стенки кольца (пиксели)
+
+    local JCConns = {}
+    local JCWatcherStarted = false
+    local JCLastSpawn = 0
+    local JCWasGrounded = true
+
+    local JC_FINAL_SIZE = 5 -- конечный диаметр волны (studs)
+    local JC_EXPAND_TIME = 0.45 -- время расширения
+    local JC_FADE_TIME = 0.35 -- время растворения
+    local JC_RING_START = 0.08 -- стартовый размер кольца (доля от волны)
+    local JC_WALL_MIN_PX = 4 -- стенка утончается до этой толщины
+
+    local RING_THICKNESS_OPTIONS = { "Thin", "Medium", "Thick" }
+    local RING_THICKNESS_MAP = { Thin = 10, Medium = 16, Thick = 24 }
+
+    local function jcLog(msg) print("[JumpCircle] " .. tostring(msg)) end
+    local function jcWarn(msg) warn("[JumpCircle] " .. tostring(msg)) end
+
+    local function getJumpCircleGroundPos(char)
+        local root = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not root then return nil end
+        local hip = (hum and hum.HipHeight) or 0
+        local ok, result = pcall(function()
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = { char }
+            return workspace:Raycast(root.Position, Vector3.new(0, -(root.Size.Y / 2 + hip + 60), 0), params)
+        end)
+        if ok and result then
+            return result.Position + Vector3.new(0, 0.06, 0)
+        end
+        return root.Position - Vector3.new(0, root.Size.Y / 2 + hip + 0.1, 0)
+    end
+
+    local function spawnJumpCircleImpl(char, source)
+        local pos = getJumpCircleGroundPos(char)
+        if not pos then return end
+        jcLog(string.format("спавн (%s) на %.0f, %.0f, %.0f", tostring(source), pos.X, pos.Y, pos.Z))
+
+        -- Носитель волны: почти невидимый плоский парт СРАЗУ полного
+        -- размера — растёт само кольцо внутри GUI, а не парт, поэтому
+        -- толщина стенки в пикселях остаётся подконтрольной
+        local part = Instance.new("Part")
+        part.Name = "JumpShockwaveFX"
+        part.Size = Vector3.new(JC_FINAL_SIZE, 0.05, JC_FINAL_SIZE)
+        part.CFrame = CFrame.new(pos)
+        part.Anchored = true
+        part.CanCollide = false
+        part.CanQuery = false
+        part.CanTouch = false
+        part.CastShadow = false
+        part.Material = Enum.Material.SmoothPlastic
+        part.Color = JumpCircleColor
+        part.Transparency = 0.999 -- почти невидим, но SurfaceGui гарантированно рендерится
+        part.Parent = workspace
+
+        local sg = Instance.new("SurfaceGui")
+        sg.Name = "JumpCircle"
+        sg.Face = Enum.NormalId.Top
+        sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+        sg.PixelsPerStud = 100
+        sg.LightInfluence = 0
+        sg.AlwaysOnTop = false
+        sg.Parent = part
+
+        -- ПУСТОЕ КОЛЬЦО: круглая рамка без фона (BackgroundTransparency = 1);
+        -- стенку рисует UIStroke — обводка границы рамки. Заливки внутри нет.
+        local ring = Instance.new("Frame")
+        ring.Name = "Ring"
+        ring.AnchorPoint = Vector2.new(0.5, 0.5)
+        ring.Position = UDim2.fromScale(0.5, 0.5)
+        ring.Size = UDim2.fromScale(JC_RING_START, JC_RING_START)
+        ring.BackgroundTransparency = 1
+        ring.BorderSizePixel = 0
+        ring.Parent = sg
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(1, 0) -- идеальный круг
+        corner.Parent = ring
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Name = "Wall"
+        stroke.Color = JumpCircleColor
+        stroke.Thickness = RingThicknessPx
+        stroke.Transparency = 0
+        stroke.Parent = ring
+
+        -- 1) Кольцо расширяется до полного размера волны
+        TweenService:Create(ring, TweenInfo.new(JC_EXPAND_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.fromScale(0.94, 0.94) }):Play()
+        -- 2) Стенка утончается — классика ударной волны
+        TweenService:Create(stroke, TweenInfo.new(JC_EXPAND_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Thickness = JC_WALL_MIN_PX }):Play()
+        -- 3) Растворение стенки (с задержкой на основную фазу расширения)
+        TweenService:Create(stroke, TweenInfo.new(JC_FADE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, JC_EXPAND_TIME * 0.55), { Transparency = 1 }):Play()
+
+        task.delay(JC_EXPAND_TIME + JC_FADE_TIME + 0.1, function()
+            if part and part.Parent then part:Destroy() end
+        end)
+    end
+
+    local function spawnJumpCircle(char, source)
+        local ok, err = pcall(spawnJumpCircleImpl, char, source)
+        if not ok then jcWarn("ошибка спавна: " .. tostring(err)) end
+    end
+
+    local function triggerJumpCircle(source)
+        if not JumpCircleEnabled then return end
+        local now = os.clock()
+        if now - JCLastSpawn < 0.15 then return end
+        local char = LP.Character
+        if not (char and char.Parent) then return end
+        JCLastSpawn = now
+        spawnJumpCircle(char, source)
+    end
+
+    -- Ватчер: отрыв от земли + скорость вверх (ловит даже кастомные прыжки)
+    local function startJCWatcher()
+        if JCWatcherStarted then return end
+        JCWatcherStarted = true
+        table.insert(JCConns, RunService.RenderStepped:Connect(function()
+            local char = LP.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if not (hum and root) then JCWasGrounded = true; return end
+            local grounded = (hum.FloorMaterial ~= Enum.Material.Air)
+                or (hum:GetState() == Enum.HumanoidStateType.Jumping)
+            if JCWasGrounded and not grounded then
+                local vy = 0
+                pcall(function() vy = root.AssemblyLinearVelocity.Y end)
+                if vy > 10 then
+                    task.defer(triggerJumpCircle, "velocity")
+                end
+            end
+            JCWasGrounded = grounded
+        end))
+    end
+
+    local function clearJCConns()
+        for _, c in ipairs(JCConns) do pcall(function() c:Disconnect() end) end
+        JCConns = {}
+        JCWatcherStarted = false
+        JCWasGrounded = true
+    end
+
+    local function hookJCCharacter(char)
+        task.spawn(function()
+            if not (char and char.Parent and JumpCircleEnabled) then return end
+            local hum = char:WaitForChild("Humanoid", 10)
+            if not hum or not JumpCircleEnabled or hum.Parent ~= char then return end
+
+            local okJump, connJump = pcall(function()
+                return hum.Jumping:Connect(function(active)
+                    if JumpCircleEnabled and active == true then
+                        task.defer(triggerJumpCircle, "Humanoid.Jumping")
+                    end
+                end)
+            end)
+            if okJump and connJump then table.insert(JCConns, connJump) end
+
+            local okState, connState = pcall(function()
+                return hum.StateChanged:Connect(function(_, new)
+                    if JumpCircleEnabled and new == Enum.HumanoidStateType.Jumping then
+                        task.defer(triggerJumpCircle, "StateChanged")
+                    end
+                end)
+            end)
+            if okState and connState then table.insert(JCConns, connState) end
+
+            jcLog("прыжки отслеживаются")
+        end)
+    end
+
+    local function setJumpCircleEnabled(state)
+        JumpCircleEnabled = state
+        clearJCConns()
+        if state then
+            startJCWatcher()
+            if LP.Character then hookJCCharacter(LP.Character) end
+            table.insert(JCConns, LP.CharacterAdded:Connect(function(char)
+                task.wait(0.3)
+                if JumpCircleEnabled then hookJCCharacter(char) end
+            end))
+            jcLog("включён")
+            Window:Notify({
+                Title = "Jump Circle ON",
+                Description = "Ударная волна расходится под тобой при каждом прыжке.",
+                Duration = 4, Icon = "71550806752290",
+            })
+        else
+            jcLog("выключен")
+            Window:Notify({
+                Title = "Jump Circle OFF",
+                Description = "Эффект ударной волны выключен.",
+                Duration = 4, Icon = "71550806752290",
+            })
+        end
+    end
+
+    JumpCircleBlock:CreateToggle({ Name = "Enable Jump Circle", Default = false, Callback = setJumpCircleEnabled })
+
+    JumpCircleBlock:CreateDropdown({
+        Name = "Ring Thickness", Options = RING_THICKNESS_OPTIONS, Default = "Medium", Search = true,
+        Callback = function(sel)
+            RingThicknessPx = RING_THICKNESS_MAP[sel] or 16
+        end,
+    })
+
+    JumpCircleBlock:CreateColorpicker({
+        Name = "Ring Color", Default = Color3.fromRGB(255, 255, 255),
+        Callback = function(c) JumpCircleColor = c end,
+    })
+
+    -- Тест: спавнит волну прямо сейчас — работает даже при выключенном тумблере
+    JumpCircleBlock:CreateButton({
+        Name = "Test Circle (Spawn Now)",
+        Callback = function()
+            local char = LP.Character
+            if not char then
+                jcWarn("нет персонажа для теста")
+                return
+            end
+            spawnJumpCircle(char, "test")
+        end,
+    })
+end
+
+setupJumpCircle()
 
 -- ============================================================
 --  NOTIFY
 -- ============================================================
 task.spawn(function()
     task.wait(1)
-    Window:Notify({ Title = "Visuals v4.11", Description = "RightShift — меню", Duration = 5, Icon = "71550806752290" })
+    Window:Notify({ Title = "Visuals v4.21", Description = "RightShift — меню", Duration = 5, Icon = "71550806752290" })
 end)
